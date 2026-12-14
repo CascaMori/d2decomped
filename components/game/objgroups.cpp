@@ -62,6 +62,10 @@ struct ObjectRooms {
     d2d::rules::Rng rgn;                                // the game's object seed (FUN_00546fa0)
     int width = 0, height = 0;                          // subtiles
     std::vector<std::uint16_t> stamps;                  // the units' collision (room1 +0x20) over the tiles' (Level::tile_walk)
+    // FUN_0064c2c0 links each unit at the head. Keep indices across NPC
+    // vector growth, including monsters between two object insertions.
+    struct Assignment { int room; std::optional<std::size_t> object; };
+    std::optional<std::vector<Assignment>> assigning;       // only during initial room population
     std::vector<bool> in_room;                          // tiles of the rooms up (Spawning::LevelState::order)
     std::vector<ObjectRooms*> others;                   // the other levels' with rooms up, the act's collision across their edges
     int themes = 0;
@@ -174,6 +178,7 @@ struct ObjectRooms {
             auto& npc = level.npcs.back();
             if (obj(id, "InitFn") != 3 && obj(id, "InitFn") != 57) npc.seed = d2d::rules::Rng{ unit };
             npc.room = int(index);
+            if (assigning) assigning->push_back({ npc.room, before });
         }
         if (obj(id, "InitFn") == 28) piles(gold, x, y);
         if (group) {
@@ -661,6 +666,12 @@ struct ObjectRooms {
         if (spawns && !npc) {
             spawns->push_back({ type, at_x, at_y, leader, -1, d2d::rules::Boss::none, {}, 0, value, {}, false, -1, std::move(gear) });
             spawns->back().preset = presetting;
+            if (assigning) {
+                // A pack member can stand across the room boundary.
+                const bool local = at_x >= room.x && at_x < room.x + room.w && at_y >= room.y && at_y < room.y + room.h;
+                const int holder = local ? int(index) : room_of(level, float(at_x) / 5, float(at_y) / 5);
+                assigning->push_back({ holder, std::nullopt });
+            }
         }
         last_made = own;
         last_spot = { at_x, at_y };
@@ -1481,6 +1492,7 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
     pop.seed = index < early.size() && early[index] ? *early[index] : d2d::rules::Rng{ index < level.room1_seeds.size() ? level.room1_seeds[index] : level.rooms[index].seed };
     // FUN_0054f060; on a step with its low 15 bits clear, a MonWndr level
     // rolls a wanderer (FUN_0054eff0: under 3 in 100, rules::wanderer_due).
+    auto& units = pop.assigning.emplace();
     if (d2d::rules::wanderer_due(pop.seed, level.mon.wander, pop.pop.wanderers)) pop.wanderer();
     pop.presets(index);
     pop.out->pre = pop.seed.low;
@@ -1488,6 +1500,17 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
     pop.out->post = pop.seed.low;
     pop.out->rgn = pop.rgn.low;
     pop.populate(ObjectRooms::none(level, index));
+    // FUN_0053a8e0 walks the list head first. 0xac (FUN_00466360)
+    // advances the same room stream as 0x51 (FUN_00465fd0). The object
+    // keeps its roll so seed_client_units will skip it on later passes.
+    for (auto it = units.rbegin(); it != units.rend(); ++it) {
+        const auto client = client_unit_seed(level, it->room);
+        if (!it->object) continue;
+        auto& npc = pop.level.npcs[*it->object];
+        npc.client_seed = client;
+        npc.client_seeded = true;
+    }
+    pop.assigning.reset();
     spawning.levels[&level].room_seeds[index] = pop.seed;
     pop.save(spawning);
     return pop.seed;

@@ -326,14 +326,28 @@ lights, object client data, and item client data were read only to the effects
 needed above; their full internals are not traced here. d2d has no single
 client-unit constructor counterpart. The object-animation part is
 `Npc::client_seed` plus `object_frame_delta`: it now keeps and advances a
-separate seed per mode transition. Its first seed is `client_unit_seed`
-(gamedata.cpp): each room's client stream (`Level::client_rooms`) starts at that
-room's room1 seed (`Level::room1_seeds`: the client builds its rooms with the
-same DRLG code, taken so, not compared on a client) and steps once per object
-seeded there, in the level's object order as each room's objects are made
-(`seed_client_units`; `test_client_seeds`). ponytail: the client's own order is
-its packets' and holds its monsters, missiles and items too, which d2d's
-streams don't step for.
+separate seed per mode transition. Its initial draw comes from
+`client_unit_seed` (gamedata.cpp). In a newly populated generated room,
+`room_objects` keeps the interleaved object and monster insertions.
+`FUN_0064c2c0` pushes each unit onto the room list at the head. On room
+entry `FUN_0053a8e0` walks that list (+0x74, next +0xe8), sending each
+unit through `FUN_00571f90`. Both 0xac (`FUN_00466360`, 0x46647d) and
+0x51 (`FUN_00465fd0`, 0x46606a) advance the room stream. d2d therefore
+walks the insertions backwards, consumes one roll per monster spawn and
+keeps each object's roll. The fallback `seed_client_units` skips those
+objects. The server's creation order and seeds are unchanged.
+
+Run `uv run python client_room_order.py` from tools/emu with 1.14d data,
+then `ctest --test-dir build -R '^test_client_seeds$'` from the root.
+The oracle populates the Frigid Highlands on map seed 3, restores two
+recorded pairs of object and game RNG states before populating (24,80),
+and feeds the resulting packets into the client handlers. Room seed
+0x7b033002 gives six assignments on a fresh visit and eleven after
+visiting the other acts. In the latter case object 438 gets draw 5
+(0xaf068a22). Objects 161, 482 and 482 get draws 9 through 11.
+The next two draws are 0xf6769f17 and 0x40162c99. The capture checks
+room entry only. Later combat timing, units arriving after population,
+room re-entry and camps without a generated room list remain separate.
 
 ## An item's speed on its wearer
 

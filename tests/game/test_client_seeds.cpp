@@ -2,7 +2,7 @@
 // test-links: game
 // A client unit's first seed (FUN_00465fd0, 0x46606a..0x466093): {1, 666}; with a room at its spot,
 // that room's client seed stepped once and {its low word, 666}. Each room's stream starts at its
-// room1 seed; seed_client_units seeds a level's objects in its object order.
+// room1 seed. Initial object and monster assignments share the room list.
 
 #include <gamedata.hpp>
 #include <gamedata_load.hpp>
@@ -12,13 +12,54 @@
 #include <spawning.hpp>
 
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <map>
+#include <vector>
 
 using namespace d2d::game;
+
+// Captured before FUN_0052d0f0 at (24,80) on seed 3. FUN_0053a8e0 sends
+// 493,493,493,442,438,453,453,434,161,482,482. The client handles both
+// 0xac and 0x51 before a subsequent projectile or portal can draw.
+static void highlands(const fs::path& data_dir, const fs::path& patch, bool extended) {
+    auto data = load_game_data(data_dir, patch, 3);
+    assert(data);
+    auto level = build_level(*data, *data->builder, d2d::rules::level_ids::kFrigidHighlands);
+    assert(level);
+    auto spawning = start_spawning(*data, 0);
+    auto& state = spawning.levels[level.get()];
+    for (const int y : { 72, 80, 88 })
+        for (const int x : { 24, 32, 40 })
+            state.order.push_back(std::size_t(room_of(*level, float(x), float(y))));
+    const auto room = std::size_t(room_of(*level, 24, 80));
+    relevel(*level, state.order, &*data, &spawning);
+    level->room1_seeds.at(room) = 0x7b033002;
+    spawning.objects.low = extended ? 0xcf413754 : 0xc43d7d7d;
+    spawning.objects.high = extended ? 0x5d67f7a9 : 0x49971230;
+    spawning.game.low = extended ? 0x128c412f : 0x0f3ce77c;
+    spawning.game.high = extended ? 0x213c5052 : 0x0228a137;
+    room_objects(*data, spawning, *level, room);
+    std::vector<std::uint32_t> seeds;
+    for (const auto& npc : level->npcs)
+        if (npc.room == int(room) && npc.root == "objects") seeds.push_back(npc.client_seed.low);
+    std::vector<int> monsters;
+    for (const auto& spawn : state.spawns) monsters.push_back(spawn.type);
+    if (!extended) {
+        assert((monsters == std::vector<int>{ 434, 453, 453 }));
+        assert((seeds == std::vector<std::uint32_t>{ 0x99ab4d5e, 0xaf068a22, 0xc3bc8421 }));
+        assert(client_unit_seed(*level, int(room)).low == 0xa80be091);
+        return;
+    }
+    assert((monsters == std::vector<int>{ 434, 453, 453, 442, 493, 493, 493 }));
+    assert((seeds == std::vector<std::uint32_t>{ 0xb5143007, 0x850fbd11, 0x74351fbd, 0xaf068a22 }));
+    seed_client_units(*level);   // the fallback pass must leave these alone
+    assert(level->client_rooms.at(room).low == 0xb5143007 && level->client_rooms.at(room).high == 0x377fb9b4);
+    assert(client_unit_seed(*level, int(room)).low == 0xf6769f17);   // projectile
+    assert(client_unit_seed(*level, int(room)).low == 0x40162c99);   // portal if it follows immediately
+}
 
 int main() try {
     // By hand: a level of two rooms, their room1 seeds 5 and 9.
@@ -43,14 +84,19 @@ int main() try {
         return 0;
     }
     const char* patch = std::getenv("D2_PATCH_INSTALLER");
+    for (bool extended : { false, true }) highlands(data_dir, patch ? fs::path(patch) : fs::path{}, extended);
     auto data = load_game_data(data_dir, patch ? fs::path(patch) : fs::path{}, 0x1234);
     assert(data);
-    // The Blood Moor's objects: each seeded from its room's stream, in object order.
+    // Count the room draws independently from the finished population.
     const auto* moor = data->level(d2d::rules::level_ids::kBloodMoor);
     assert(moor && !moor->rooms.empty());
     Spawning spawning;
     populate_level(*data, spawning, *moor);                        // every room up: their objects made
-    std::map<int, d2d::rules::Rng> streams;
+    std::vector<int> counts(moor->rooms.size());
+    for (const auto& spawn : spawning.levels.at(moor).spawns) {
+        const int room = room_of(*moor, float(spawn.x) / 5, float(spawn.y) / 5);
+        if (room >= 0) ++counts.at(std::size_t(room));
+    }
     int objects = 0, roomed = 0;
     for (const auto& npc : moor->npcs) {
         if (npc.root != "objects") continue;
@@ -59,8 +105,13 @@ int main() try {
         const int room = npc.room >= 0 ? npc.room : room_of(*moor, npc.x, npc.y);
         if (room < 0) { assert(npc.client_seed.low == 1); continue; }
         ++roomed;
-        auto [stream, made] = streams.try_emplace(room, std::size_t(room) < moor->room1_seeds.size() ? moor->room1_seeds[std::size_t(room)] : moor->rooms[std::size_t(room)].seed);
-        assert(npc.client_seed.low == stream->second.next() && npc.client_seed.high == 666);
+        ++counts.at(std::size_t(room));
+        assert(npc.client_seed.high == 666);
+    }
+    for (std::size_t i = 0; i < counts.size(); ++i) {
+        d2d::rules::Rng expected{ moor->room1_seeds.at(i) };
+        for (int k = 0; k < counts[i]; ++k) expected.next();
+        assert(moor->client_rooms.at(i).low == expected.low && moor->client_rooms.at(i).high == expected.high);
     }
     // A camp has no room list: its objects aren't seeded here, so each keeps its spot (object_frame_delta).
     int camp_objects = 0;
