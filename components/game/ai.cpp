@@ -441,6 +441,7 @@ void set_mode(const GameData& game_data, Monster& monster, std::string_view mode
     monster.leap_hold_row = -1; monster.seq_shift_ms = 0;     // no wait at a landing in the new mode
     monster.unit.mode_ms = now_ms;
     monster.unit.walking = mode == "WL" || mode == "RN";
+    monster.imp_client_shot_ms.reset();
     monster.scheduled_action_ms.reset();
     monster.scheduled_anim_position.reset();
     monster.mode_start_rate = 0;
@@ -2301,6 +2302,14 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
     d2d::rules::Region* const level_region = spawning ? spawning->region(level.id) : nullptr;   // a made monster's look (FUN_00547bc0)
     auto& unit = monster.unit;
     unit.turns_on = true;
+    // FUN_004b13a0 runs the active skill (FUN_004af4c0) on the previous
+    // update's marker, before advancing A1. Only the client allocates this
+    // missile. MissA1 already supplied the single damaging projectile.
+    if (monster.imp_client_shot_ms && now_ms >= *monster.imp_client_shot_ms) {
+        monster.imp_client_shot_ms.reset();
+        if (monster.mode == "A1" && monster.alive())
+            (void)client_unit_seed(level, room_of(level, unit.x, unit.y));
+    }
     // FUN_004b13a0 turns every monster path a step each client frame (FUN_00648640). A walk's own
     // step does it while walking; DiabRun's wind-up is RN with no step, so it turns here too.
     if (!unit.walking || monster.diab_run == 1) turn_frame(unit);
@@ -3294,6 +3303,10 @@ bool monster_update(const GameData& game_data, const Level& level, Monster& mons
                     const std::size_t sent = missiles.size();
                     andariel_missile(game_data, monster, stem + std::to_string(first + type_info.trans_lvl), dx, dy, now_ms, missiles, lvl);
                     if (missiles.size() > sent) {
+                        // The 0x4c handler clears flag 0x40 on mode entry (0x480e7f).
+                        // The separate cltmissile draw follows MissA1 by one client tick.
+                        if (monster.mode == "A1" && fired != game_data.missiles.end() && game_data.missiles.contains(cast->clt_missile))
+                            monster.imp_client_shot_ms = now_ms + 40;
                         auto& imp_shot = missiles.back();
                         imp_shot.src = monster.swing_stats();
                         imp_shot.src.no_hit_roll = !imp_shot.info->to_hit;

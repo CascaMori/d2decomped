@@ -345,9 +345,18 @@ and feeds the resulting packets into the client handlers. Room seed
 0x7b033002 gives six assignments on a fresh visit and eleven after
 visiting the other acts. In the latter case object 438 gets draw 5
 (0xaf068a22). Objects 161, 482 and 482 get draws 9 through 11.
-The next two draws are 0xf6769f17 and 0x40162c99. The capture checks
-room entry only. Later combat timing, units arriving after population,
-room re-entry and camps without a generated room list remain separate.
+The capture checks room entry only. A separate 1.14d emulation of
+the imp2 attack with skill 299 and a unit target gave the following
+sequence. The server sent 0x4c. The client handler at 0x45df00 entered
+A1, clearing unit flag 0x40 at 0x480e7f and retaining the active skill.
+At normal speed, FUN_004b13a0 advanced to the action marker on update 9
+(360 ms). FUN_004af2e0 made MissA1 (593), drawing 0xf6769f17. On update
+10, before advancing again, FUN_004af4c0 processed the previous marker
+and requested the skill's cltmissile (592). This client allocation
+takes a room seed without another server hit. A portal assigned between
+the two updates takes 0x40162c99, one assigned after both takes 0x0948aabc.
+The test exercises both packet timings. It does not infer when the
+portal packet will arrive in a live game.
 
 ## An item's speed on its wearer
 

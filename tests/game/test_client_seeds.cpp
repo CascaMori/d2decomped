@@ -4,13 +4,17 @@
 // that room's client seed stepped once and {its low word, 666}. Each room's stream starts at its
 // room1 seed. Initial object and monster assignments share the room list.
 
+#include <ai.hpp>
+#include <ai/units.hpp>
 #include <gamedata.hpp>
 #include <gamedata_load.hpp>
 #include <level.hpp>
 #include <level_ids.hpp>
+#include <missile_flight.hpp>
 #include <rules.hpp>
 #include <spawning.hpp>
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -20,6 +24,52 @@
 #include <vector>
 
 using namespace d2d::game;
+
+// The original 0x4c packet for skill 299 selects A1. FUN_004af2e0
+// requests row 593 on update 9 and FUN_004af4c0 requests 592 on update 10.
+static void imp_attack(const GameData& data, const Level& level, int room, bool early, bool interrupt = false) {
+    d2d::rules::Rng rng{ 3 };
+    std::array pack{ make_monster(data, int(data.mon_bin.at(493)), 30.5f, 82.1f, rng, 0) };
+    auto& imp = pack.front();
+    imp.skill = 299;
+    set_mode(data, imp, "A1", 0);
+    imp.next_act = 1000;
+    std::array<Foe, 1> foes{};
+    foes[0].alive = true;
+    foes[0].size = 2;
+    foes[0].x = 31.7f;
+    foes[0].y = 80.3f;
+    std::vector<Missile> shots;
+    const Crowd crowd;
+    const auto update = [&](std::uint32_t now) {
+        monster_update(data, level, imp, foes, rng, now, 0.04f, crowd, shots, pack);
+    };
+    update(320);
+    assert(shots.empty());
+    update(360);
+    assert(shots.size() == 1 && shots.front().info == &data.missiles.at("impmiss22"));
+    // The flight pass seeds the first missile in the room where it was made.
+    missiles_update(level, shots, {}, rng, 360, [](float, float) { return std::vector<std::array<int, 4>>{}; },
+                    [](Missile&) { return false; }, [](int) { return true; }, [](Missile&) {});
+    assert(shots.size() == 1 && shots.front().client_seed.low == 0xf6769f17);
+    if (interrupt) {
+        set_mode(data, imp, "GH", 380);
+        update(400);
+        assert(level.client_rooms.at(std::size_t(room)).low == 0xf6769f17);
+        return;
+    }
+    const auto server = rng;
+    const auto caster = imp.seed;
+    if (early) assert(client_unit_seed(level, room).low == 0x40162c99);
+    update(400);
+    assert(level.client_rooms.at(std::size_t(room)).low == (early ? 0x0948aabc : 0x40162c99));
+    if (!early) assert(client_unit_seed(level, room).low == 0x0948aabc);
+    update(440);
+    assert(level.client_rooms.at(std::size_t(room)).low == 0x0948aabc);
+    assert(shots.size() == 1);
+    assert(rng.low == server.low && rng.high == server.high);
+    assert(imp.seed.low == caster.low && imp.seed.high == caster.high);
+}
 
 // Captured before FUN_0052d0f0 at (24,80) on seed 3. FUN_0053a8e0 sends
 // 493,493,493,442,438,453,453,434,161,482,482. The client handles both
@@ -57,8 +107,12 @@ static void highlands(const fs::path& data_dir, const fs::path& patch, bool exte
     assert((seeds == std::vector<std::uint32_t>{ 0xb5143007, 0x850fbd11, 0x74351fbd, 0xaf068a22 }));
     seed_client_units(*level);   // the fallback pass must leave these alone
     assert(level->client_rooms.at(room).low == 0xb5143007 && level->client_rooms.at(room).high == 0x377fb9b4);
-    assert(client_unit_seed(*level, int(room)).low == 0xf6769f17);   // projectile
-    assert(client_unit_seed(*level, int(room)).low == 0x40162c99);   // portal if it follows immediately
+    const auto assigned = level->client_rooms.at(room);
+    imp_attack(*data, *level, int(room), false, true);
+    for (bool early : { false, true }) {
+        level->client_rooms.at(room) = assigned;
+        imp_attack(*data, *level, int(room), early);
+    }
 }
 
 static void reentry(const fs::path& data_dir, const fs::path& patch) {
