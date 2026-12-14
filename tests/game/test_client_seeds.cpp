@@ -61,6 +61,35 @@ static void highlands(const fs::path& data_dir, const fs::path& patch, bool exte
     assert(client_unit_seed(*level, int(room)).low == 0x40162c99);   // portal if it follows immediately
 }
 
+static void reentry(const fs::path& data_dir, const fs::path& patch) {
+    auto data = load_game_data(data_dir, patch, 3);
+    assert(data);
+    auto level = build_level(*data, *data->builder, d2d::rules::level_ids::kFrigidHighlands);
+    assert(level);
+    auto spawning = start_spawning(*data, 0);
+    const auto room = std::size_t(room_of(*level, 24, 80));
+    player_moved(*data, spawning, *level, 32, 80, true);
+    assert(level->room1_seeds.at(room) == 0x7b033002);
+    const auto saved = level->client_rooms.at(room);
+    player_moved(*data, spawning, *level, 41, 80, false);
+    player_moved(*data, spawning, *level, 32, 80, false);
+    const auto& state = spawning.levels.at(level.get());
+    assert(state.live.at(room));
+    assert(level->client_rooms.at(room).low == saved.low && level->client_rooms.at(room).high == saved.high);
+
+    player_moved(*data, spawning, *level, 26, 26, true);
+    const RoomPosition player{ level.get(), 26, 26 };
+    for (int frame = 0; frame < 12 * 11; ++frame) {
+        sweep_idle_rooms(*data, spawning, { &player, 1 });
+        step_client_ring(*data, spawning, { &player, 1 });
+    }
+    assert(!state.live.at(room));
+    player_moved(*data, spawning, *level, 32, 80, true);
+    assert(state.live.at(room));
+    assert(level->room1_seeds.at(room) == 0x7b033002);
+    assert(client_unit_seed(*level, int(room)).low == 0x6a011424);
+}
+
 int main() try {
     // By hand: a level of two rooms, their room1 seeds 5 and 9.
     Level level;
@@ -84,6 +113,7 @@ int main() try {
         return 0;
     }
     const char* patch = std::getenv("D2_PATCH_INSTALLER");
+    reentry(data_dir, patch ? fs::path(patch) : fs::path{});
     for (bool extended : { false, true }) highlands(data_dir, patch ? fs::path(patch) : fs::path{}, extended);
     auto data = load_game_data(data_dir, patch ? fs::path(patch) : fs::path{}, 0x1234);
     assert(data);

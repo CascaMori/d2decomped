@@ -852,6 +852,10 @@ std::vector<std::pair<const Level*, std::size_t>> sweep_idle_rooms(const GameDat
         bool changed = false;
         for (std::size_t room = 0; room < state.live.size(); ++room) {
             if (age_live_room(state, room, std::ranges::contains(held, std::pair{ level, room }))) {
+                // A rebuilt room1 starts a fresh client stream even if its seed repeats.
+                // client_unit_seed also handles a changed seed after relevel.
+                if (room < level->client_rooms.size())
+                    level->client_rooms[room] = d2d::rules::Rng{ level->client_room_starts[room] };
                 released.push_back({ level, room });
                 std::erase(spawning.room_order, std::pair{ level, room });
                 changed = true;
