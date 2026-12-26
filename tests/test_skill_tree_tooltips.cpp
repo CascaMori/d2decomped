@@ -3,6 +3,7 @@
 // Complete stock skill-tree text and colours (FUN_004eef00, FUN_004ef410).
 #include <colour_text.hpp>
 #include <gamedata_load.hpp>
+#include <install.hpp>
 #include <item_text.hpp>
 #include <skill_text.hpp>
 #include <skills.hpp>
@@ -54,7 +55,7 @@ int main() try {
     const char* mpqs = std::getenv("D2_MPQ_DIR");
     const char* home = std::getenv("HOME");
     const fs::path dir = mpqs ? fs::path(mpqs) : fs::path(home ? home : "") / "Workspace/private/diablo2";
-    if (!fs::exists(dir / "d2data.mpq")) {
+    if (!d2d::install::find_file(dir, "d2data.mpq")) {
         std::puts("SKIP: stock game data is needed for full skill tooltips");
         return D2D_TEST_SKIPPED;
     }
