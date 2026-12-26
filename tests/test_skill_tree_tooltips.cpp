@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <initializer_list>
 #include <span>
 
 namespace {
@@ -55,8 +56,9 @@ int main() try {
     const char* mpqs = std::getenv("D2_MPQ_DIR");
     const char* home = std::getenv("HOME");
     const fs::path dir = mpqs ? fs::path(mpqs) : fs::path(home ? home : "") / "Workspace/private/diablo2";
-    if (!d2d::install::find_file(dir, "d2data.mpq")) {
-        std::puts("SKIP: stock game data is needed for full skill tooltips");
+    for (const char* archive : { "d2data.mpq", "d2exp.mpq", "d2char.mpq" }) {
+        if (d2d::install::find_file(dir, archive)) continue;
+        std::printf("SKIP: stock game archive %s is needed for full skill tooltips\n", archive);
         return D2D_TEST_SKIPPED;
     }
     const char* patch = std::getenv("D2_PATCH_INSTALLER");
