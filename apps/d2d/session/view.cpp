@@ -604,7 +604,7 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
     // (FUN_004755a0, LAB_004755ff), read off the level's collision (0x22,
     // FUN_0064cb30), so a door or a gate that changes later doesn't re-shade it.
     // `made`: the unit's making (a portal slot holds a new one), 0 for one that's always there.
-    // `collision`: d2d's own lights pass its count of changes, to be shaded again with each.
+    // `collision`: d2d's own lights pass its version, to be shaded again with each.
     struct Shade { const Level* level = nullptr; int radius8 = 0; std::uint32_t made = 0, collision = 0, seen = 0; std::vector<int> square; };
     static std::unordered_map<std::uint64_t, Shade> shades;      // by light, as eases
     auto lamp_static = [&](std::uint64_t key, float x, float y, int radius8, LightColour colour, std::uint32_t made = 0, int intensity = 255, std::uint32_t collision = 0) {
@@ -675,7 +675,7 @@ Lighting frame_light(const Scene& scene, const View& view, float cam_x, float ca
         if (!glow || std::abs(ground_item.x - cam_x) * 5 > float(half) || std::abs(ground_item.y - cam_y) * 5 > float(half)) continue;
         const auto key = 9ull << 56 | std::uint32_t(ground_item.id);
         lamp_static(key, ground_item.x, ground_item.y, eased(key, glow->light_radius, 1), glow->colour, ground_item.now_ms, glow->light,
-                    view.level->footprint_changes + view.level->lays);
+                    view.level->collision_version());
     }
     const auto shot_light = [](const View::Shot& missile) { return missile.light >= 0 ? missile.light : missile.info->light; };
     struct Flicker { int radius8 = 0, heading = 0; std::uint32_t ticked = 0, seen = 0; d2d::rules::Rng seed; };

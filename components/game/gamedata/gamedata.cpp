@@ -1009,6 +1009,12 @@ void set_footprint(const Level& level, const Npc& npc, bool solid) {
     if (changed) ++level.footprint_changes;
 }
 
+std::uint32_t Level::collision_version() const {
+    auto version = footprint_changes + lays + std::uint32_t(nearby.size());
+    for (const auto& neighbour : nearby) version += neighbour.level->footprint_changes + neighbour.level->lays;
+    return version;
+}
+
 int mode_index(std::string_view mode) {
     const auto found = std::ranges::find(kObjectModes, mode);
     return found == kObjectModes.end() ? 0 : int(found - kObjectModes.begin());

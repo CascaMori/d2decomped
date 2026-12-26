@@ -43,6 +43,14 @@ int main() try {
     assert(town.footprint_changes == shut);                     // as it was already
     world.operate(0, 1000);
     assert(town.footprint_changes != shut);
+    Level outside;                                              // the gate, seen from the level next door
+    const auto alone = outside.collision_version();
+    outside.nearby.push_back({ &town, 8, 0 });
+    const auto linked = outside.collision_version();
+    set_footprint(town, gate, true);
+    const auto shut_again = outside.collision_version();
+    set_footprint(town, gate, false);
+    assert(linked != alone && shut_again != linked && outside.collision_version() != shut_again);
     assert(world.doors.at({ &town, 0 }).mode == 1 && !blocked());
     const std::uint32_t on_ms = 1000 + std::uint32_t(object_op_ticks(gate)) * kTickMs;
     assert(object_op_ticks(gate) == 13);

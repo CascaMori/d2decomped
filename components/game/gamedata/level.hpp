@@ -166,6 +166,8 @@ struct Level {
     // of neighbouring levels.
     struct Near { const Level* level; int dx, dy; };
     mutable std::vector<Near> nearby;                  // linked as neighbours get built (install_level)
+    // Another number once what `blocked` reads may have changed: here, next door or by a new neighbour.
+    [[nodiscard]] std::uint32_t collision_version() const;
     // The act palette (0 = ACT1) it draws with: its Pal, else its act's.
     [[nodiscard]] int palette_act() const { return pal >= 0 ? pal : d2d::rules::level_ids::act_of(id); }
     [[nodiscard]] bool inside(float x, float y) const {
